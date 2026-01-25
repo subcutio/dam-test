@@ -6,6 +6,7 @@ import { Clip, getClipById } from '@/data/mockClips';
 import { Movie, getContentUrl, getMovieById } from '@/data/mockMovies';
 import { getClipsFromAWS, getContentFromAWS, getVideoUrlFromS3 } from '@/lib/aws/client';
 import Sidebar from '@/components/Sidebar';
+import SecondarySidebar from '@/components/SecondarySidebar';
 import ShareModal from '@/components/ShareModal';
 import VideoToolsPanel from '@/components/VideoToolsPanel';
 
@@ -361,6 +362,7 @@ export default function ClipPlayerPage() {
     return (
       <div className="flex h-screen bg-[#0f0f0f]">
         <Sidebar />
+        <SecondarySidebar />
         <main className="flex-1 flex items-center justify-center">
           <div className="flex flex-col items-center gap-4">
             <div className="w-8 h-8 border-2 border-gray-600 border-t-white rounded-full animate-spin"></div>
@@ -375,6 +377,7 @@ export default function ClipPlayerPage() {
     return (
       <div className="flex h-screen bg-[#0f0f0f]">
         <Sidebar />
+        <SecondarySidebar />
         <main className="flex-1 flex items-center justify-center">
           <div className="text-center">
             <p className="text-gray-400 text-lg">Clip not found</p>
@@ -393,6 +396,7 @@ export default function ClipPlayerPage() {
   return (
     <div className="flex h-screen bg-[#0f0f0f]">
       <Sidebar />
+      <SecondarySidebar />
       <main className="flex-1 flex flex-col overflow-hidden">
         {/* Header */}
         <div className="px-6 py-4 border-b border-[#2a2a2a]">
@@ -431,6 +435,27 @@ export default function ClipPlayerPage() {
                     </div>
             </div>
             <div className="flex items-center gap-3">
+              <button 
+                onClick={() => {
+                  // Store clip data in sessionStorage for editor to load
+                  if (clip && movie) {
+                    sessionStorage.setItem('openClipInEditor', JSON.stringify({
+                      clipId: clip.id,
+                      contentId: movie.id,
+                      movieTitle: movie.title,
+                      clipTitle: clip.title,
+                      startTime: clip.startTime,
+                      endTime: clip.endTime,
+                      aspectRatio: selectedAspectRatio,
+                      videoS3Keys: (clip as any).videoS3Keys
+                    }));
+                    router.push('/add-subtitles');
+                  }
+                }}
+                className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm rounded-lg transition-colors font-medium"
+              >
+                Open In Editor
+              </button>
               <button 
                 onClick={() => setIsShareModalOpen(true)}
                 className="px-4 py-2 bg-[#171717] border border-[#2a2a2a] hover:border-[#404040] hover:bg-[#2a2a2a] text-white text-sm rounded-lg transition-colors"
@@ -479,6 +504,9 @@ export default function ClipPlayerPage() {
                       }
 
                       // Download the video
+                      if (!downloadUrl) {
+                        throw new Error('No video URL available for download');
+                      }
                       const response = await fetch(downloadUrl);
                       if (!response.ok) {
                         throw new Error(`Failed to fetch video: ${response.statusText}`);

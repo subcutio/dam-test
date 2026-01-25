@@ -19,6 +19,7 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { Movie, mockMoviesWithMetadata, getContentUrl } from '@/data/mockMovies';
 import Sidebar from '@/components/Sidebar';
+import SecondarySidebar from '@/components/SecondarySidebar';
 import ShareModal from '@/components/ShareModal';
 import VideoToolsPanel from '@/components/VideoToolsPanel';
 import { getVideoFileUrl, getVideoFile, getEpisodesForContent } from '@/lib/uploadContent';
@@ -168,6 +169,7 @@ export default function SeriesPlayerPage() {
     return (
       <div className="flex h-screen bg-[#0f0f0f]">
         <Sidebar />
+        <SecondarySidebar />
         <main className="flex-1 flex items-center justify-center">
           <div className="flex flex-col items-center gap-4">
             <div className="w-8 h-8 border-2 border-gray-600 border-t-white rounded-full animate-spin"></div>
@@ -182,6 +184,7 @@ export default function SeriesPlayerPage() {
     return (
       <div className="flex h-screen bg-[#0f0f0f]">
         <Sidebar />
+        <SecondarySidebar />
         <main className="flex-1 flex items-center justify-center">
           <div className="text-center">
             <p className="text-gray-400 text-lg">Series not found</p>
@@ -200,6 +203,7 @@ export default function SeriesPlayerPage() {
   return (
     <div className="flex h-screen bg-[#0f0f0f]">
       <Sidebar />
+      <SecondarySidebar />
       <main className="flex-1 flex flex-col overflow-hidden">
         {/* Header */}
         <div className="px-6 py-4 border-b border-[#2a2a2a]">

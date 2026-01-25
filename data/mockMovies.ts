@@ -1,3 +1,6 @@
+// Import SearchFilters type
+import { SearchFilters } from '@/components/SearchBar';
+
 // Mock movie data for autocomplete suggestions
 export const mockMovies: string[] = [
   'The Matrix',
@@ -71,12 +74,48 @@ export function getContentUrl(movie: Movie, path: string = ''): string {
   return `${basePath}/${movie.id}${path}`;
 }
 
-// Helper function to get a movie by ID (mock data only for now)
+// Helper function to get a movie by ID (checks mock data and local storage)
 export async function getMovieById(id: string): Promise<Movie | null> {
-  // Use only mock data (AWS disabled)
+  // First check mock data
   const mockMovie = mockMoviesWithMetadata.find(m => m.id === id);
   if (mockMovie) {
     return mockMovie;
+  }
+  
+  // If not found in mock data, check local storage
+  try {
+    const response = await fetch(`/api/aws/content?id=${encodeURIComponent(id)}`);
+    if (response.ok) {
+      const localContent = await response.json();
+      if (localContent) {
+        // Convert local content to Movie format
+        const movie: Movie = {
+          id: localContent.id,
+          title: localContent.title,
+          director: localContent.director || '',
+          year: localContent.year || new Date().getFullYear(),
+          cast: localContent.cast || [],
+          tags: localContent.tags || [],
+          genre: localContent.genre || [],
+          runtime: localContent.runtime || '',
+          thumbnail: localContent.thumbnail || '/api/placeholder/300/450',
+          clipCount: 0, // Will be loaded separately
+          synopsis: localContent.synopsis || '',
+          rating: localContent.rating || '',
+          trailerYoutubeId: localContent.trailerYoutubeId || '',
+          type: localContent.type || 'movie',
+          hasVideoFile: localContent.hasVideoFile || false,
+          hasTranscript: localContent.hasTranscript || false,
+          videoS3Key: localContent.videoS3Key,
+          videoUrl: localContent.videoUrl,
+          videoFileName: localContent.videoFileName,
+          thumbnailTimestamp: localContent.thumbnailTimestamp,
+        };
+        return movie;
+      }
+    }
+  } catch (error) {
+    console.error('Error loading movie from local storage:', error);
   }
   
   return null;
@@ -164,38 +203,127 @@ export const mockMoviesWithMetadata: Movie[] = [
     rating: 'R',
     trailerYoutubeId: 's7EdQ4FqbhY',
     type: 'movie'
+  },
+  {
+    id: '6',
+    title: 'When Harry Met Sally',
+    director: 'Rob Reiner',
+    year: 1989,
+    cast: ['Meg Ryan', 'Billy Crystal', 'Carrie Fisher', 'Bruno Kirby'],
+    tags: ['Romance', 'Comedy', 'Drama', 'Classic'],
+    genre: ['Comedy', 'Romance', 'Drama'],
+    runtime: '1h 36m',
+    thumbnail: '/api/placeholder/300/450',
+    clipCount: 3,
+    synopsis: 'Harry and Sally meet when she gives him a ride to New York, and the film follows them for the next twelve years as they try to stay friends without becoming lovers.',
+    rating: 'R',
+    trailerYoutubeId: 'V8DgDmUxLh0',
+    type: 'movie'
   }
 ];
 
 // Comprehensive search function that searches through ALL metadata fields
-export async function searchMovies(query: string): Promise<Movie[]> {
+export async function searchMovies(query: string, filters?: SearchFilters): Promise<Movie[]> {
   const lowerQuery = query.toLowerCase().trim();
   const queryWords = lowerQuery.split(/\s+/).filter(w => w.length > 0);
   
-  // Use only mock data (AWS disabled)
-  const allMovies = [...mockMoviesWithMetadata];
+  // Load content from local storage
+  let localContent: any[] = [];
+  try {
+    const response = await fetch('/api/aws/content');
+    if (response.ok) {
+      localContent = await response.json();
+      console.log(`📦 Loaded ${localContent.length} items from local storage`);
+    }
+  } catch (error) {
+    console.error('Error loading local content for search:', error);
+  }
   
-  console.log(`🔍 Searching for "${query}" across ${allMovies.length} mock movies/series`);
+  // Convert local content to Movie format for search
+  const localMovies: Movie[] = localContent.map((item: any) => ({
+    id: item.id,
+    title: item.title,
+    director: item.director || '',
+    year: item.year || new Date().getFullYear(),
+    cast: item.cast || [],
+    tags: item.tags || [],
+    genre: item.genre || [],
+    synopsis: item.synopsis || '',
+    rating: item.rating || '',
+    runtime: item.runtime || '',
+    thumbnail: item.thumbnail || '',
+    clipCount: 0, // Will be loaded separately
+    trailerYoutubeId: item.trailerYoutubeId || '',
+    type: item.type || 'movie',
+    hasVideoFile: item.hasVideoFile || false,
+    hasTranscript: item.hasTranscript || false,
+    videoS3Key: item.videoS3Key, // Keep for compatibility
+    videoUrl: item.videoUrl,
+  }));
+  
+  // Combine mock and local content
+  const allMovies = [...mockMoviesWithMetadata, ...localMovies];
+  
+  console.log(`🔍 Searching for "${query}" across ${allMovies.length} movies/series (${mockMoviesWithMetadata.length} mock + ${localMovies.length} local)`);
   console.log(`   Query words: [${queryWords.join(', ')}]`);
   
   return allMovies
     .filter(movie => {
-      // Search through ALL metadata fields
-      const searchableText = [
-        movie.title,
-        movie.director,
+      // Apply content type filter
+      if (filters && filters.contentTypes.length < 4) {
+        const isSeries = movie.type === 'tv-series';
+        const isMovie = movie.type === 'movie';
+        if (isSeries && !filters.contentTypes.includes('series') && !filters.contentTypes.includes('episode')) return false;
+        if (isMovie && !filters.contentTypes.includes('movie')) return false;
+      }
+
+      // Build searchable text based on filters
+      const searchableFields: string[] = [];
+      
+      // Always search in title
+      searchableFields.push(movie.title);
+      
+      // Search in quotes/transcript if enabled
+      if (!filters || filters.searchIn.includes('quote')) {
+        searchableFields.push(movie.synopsis || '');
+      }
+      
+      // Search in tags if enabled
+      if (!filters || filters.searchIn.includes('tag')) {
+        searchableFields.push(...(movie.tags || []));
+        searchableFields.push(...(movie.genre || []));
+      }
+      
+      // Search in actors if enabled
+      if (!filters || filters.searchIn.includes('actor')) {
+        searchableFields.push(...(movie.cast || []));
+        searchableFields.push(movie.director);
+      }
+      
+      // Always include other metadata fields
+      searchableFields.push(
         movie.year?.toString() || '',
-        movie.synopsis || '',
         movie.rating || '',
         movie.screenplay || '',
         movie.productionCompany || '',
         movie.copyright || '',
         movie.videoFileName || '',
-        movie.videoVersion || '',
-        ...(movie.cast || []),
-        ...(movie.tags || []),
-        ...(movie.genre || []),
-      ].join(" ").toLowerCase();
+        movie.videoVersion || ''
+      );
+      
+      const searchableText = searchableFields.join(" ").toLowerCase();
+      
+      // Apply actor filter if specified
+      if (filters && filters.actors && filters.actors.length > 0) {
+        const movieActors = (movie.cast || []).map(a => a.toLowerCase());
+        const movieDirector = (movie.director || '').toLowerCase();
+        const filterActors = filters.actors.map(a => a.toLowerCase());
+        const hasMatchingActor = filterActors.some(filterActor => 
+          movieActors.some(actor => actor.includes(filterActor)) ||
+          movieDirector.includes(filterActor)
+        );
+        if (!hasMatchingActor) return false;
+      }
       
       // Check if all words in the query appear in the searchable text
       // This allows "ron howard" to match even if the words are separated
@@ -269,7 +397,7 @@ export interface SearchClipResult {
   matchReason: string;
 }
 
-export async function searchClips(query: string): Promise<SearchClipResult[]> {
+export async function searchClips(query: string, filters?: SearchFilters): Promise<SearchClipResult[]> {
   const lowerQuery = query.toLowerCase().trim();
   const queryWords = lowerQuery.split(/\s+/).filter(w => w.length > 0);
   const results: SearchClipResult[] = [];
@@ -294,15 +422,42 @@ export async function searchClips(query: string): Promise<SearchClipResult[]> {
       const contentTitle = content?.title || 'Unknown';
       
       clips.forEach((clip: any) => {
-        // Search through all clip metadata
-        const searchableText = [
-          clip.title || '',
-          clip.description || '',
-          ...(clip.tags || []),
+        // Build searchable text based on filters
+        const searchableFields: string[] = [];
+        
+        // Always search in title
+        searchableFields.push(clip.title || '');
+        
+        // Search in quotes/transcript if enabled
+        if (!filters || filters.searchIn.includes('quote')) {
+          searchableFields.push(clip.description || '');
+        }
+        
+        // Search in tags if enabled
+        if (!filters || filters.searchIn.includes('tag')) {
+          searchableFields.push(...(clip.tags || []));
+        }
+        
+        // Always include episode metadata
+        searchableFields.push(
           clip.season?.toString() || '',
           clip.episode?.toString() || '',
-          clip.episodeTitle || '',
-        ].join(" ").toLowerCase();
+          clip.episodeTitle || ''
+        );
+        
+        const searchableText = searchableFields.join(" ").toLowerCase();
+        
+        // Apply actor filter if specified (check parent content)
+        if (filters && filters.actors && filters.actors.length > 0) {
+          const contentActors = (content?.cast || []).map((a: string) => a.toLowerCase());
+          const contentDirector = (content?.director || '').toLowerCase();
+          const filterActors = filters.actors.map(a => a.toLowerCase());
+          const hasMatchingActor = filterActors.some(filterActor => 
+            contentActors.some(actor => actor.includes(filterActor)) ||
+            contentDirector.includes(filterActor)
+          );
+          if (!hasMatchingActor) return;
+        }
         
         // Check if all words in the query appear in the searchable text
         const matches = queryWords.length > 1

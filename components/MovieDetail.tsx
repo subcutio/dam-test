@@ -18,8 +18,17 @@ interface MovieDetailProps {
 
 export default function MovieDetail({ movie: initialMovie, onBack, onPersonClick }: MovieDetailProps) {
   const router = useRouter();
+  const [cameFromAllTitles] = useState(() => {
+    if (typeof window !== 'undefined') {
+      return sessionStorage.getItem('previousPage') === '/all-titles';
+    }
+    return false;
+  });
   const [movie, setMovie] = useState<Movie>(initialMovie);
+  const [isFavorited, setIsFavorited] = useState(false);
   const [clips, setClips] = useState<Clip[]>([]);
+  const [images, setImages] = useState<Array<{ id: string; title: string; url: string; thumbnail?: string }>>([]);
+  const [extras, setExtras] = useState<Array<{ id: string; title: string; description?: string; type: string; duration?: string }>>([]);
   const [episodes, setEpisodes] = useState<any[]>([]); // Episodes for series
   const [firstEpisode, setFirstEpisode] = useState<any | null>(null); // First episode to display
   const [selectedClip, setSelectedClip] = useState<Clip | null>(null);
@@ -42,6 +51,38 @@ export default function MovieDetail({ movie: initialMovie, onBack, onPersonClick
   
   // Check if this is uploaded content (not mock data)
   const isUploadedContent = movie.id.startsWith('uploaded-');
+  
+  // Load favorite status
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const favorites = JSON.parse(localStorage.getItem('favorites') || '[]');
+      setIsFavorited(favorites.includes(movie.id));
+    }
+  }, [movie.id]);
+
+  // Toggle favorite
+  const handleToggleFavorite = () => {
+    if (typeof window === 'undefined') return;
+    
+    const favorites = JSON.parse(localStorage.getItem('favorites') || '[]');
+    const newFavorited = !isFavorited;
+    
+    if (newFavorited) {
+      // Add to favorites
+      if (!favorites.includes(movie.id)) {
+        favorites.push(movie.id);
+      }
+    } else {
+      // Remove from favorites
+      const index = favorites.indexOf(movie.id);
+      if (index > -1) {
+        favorites.splice(index, 1);
+      }
+    }
+    
+    localStorage.setItem('favorites', JSON.stringify(favorites));
+    setIsFavorited(newFavorited);
+  };
   
   // Load edit movie data when entering edit mode (AWS disabled - use mock data only)
   useEffect(() => {
@@ -182,26 +223,26 @@ export default function MovieDetail({ movie: initialMovie, onBack, onPersonClick
     let uploadedClips: any[] = [];
     let uploadedEpisodes: any[] = [];
     
-    if (isUploadedContent) {
-      // Load from AWS for uploaded content
-      try {
-        const awsClips = await getClipsFromAWS(movie.id);
-        console.log(`Found ${awsClips.length} clips from AWS for ${movie.title}`);
-        uploadedClips = awsClips.map(convertClipItemToClip);
-        console.log(`Converted ${uploadedClips.length} clips to Clip format`);
-      } catch (awsError) {
-        console.error('❌ Error loading clips from AWS:', awsError);
-        uploadedClips = [];
+    // Always try to load from local storage first (for all content)
+    try {
+      const localClips = await getClipsFromAWS(movie.id);
+      console.log(`📦 Found ${localClips.length} clips from local storage for ${movie.title}`);
+      if (localClips.length > 0) {
+        uploadedClips = localClips.map(convertClipItemToClip);
+        console.log(`✅ Converted ${uploadedClips.length} clips to Clip format`);
       }
-    } else {
-      // Load from mock data for mock content
+    } catch (localError) {
+      console.error('❌ Error loading clips from local storage:', localError);
+    }
+    
+    // If no clips found in local storage, try mock data (for mock content only)
+    if (uploadedClips.length === 0 && !isUploadedContent) {
       try {
         const mockClips = await getClipsForMovie(movie.id);
         console.log(`✅ Found ${mockClips.length} clips from mock data for ${movie.title}`);
         uploadedClips = mockClips;
       } catch (mockError) {
         console.error('❌ Error loading clips from mock data:', mockError);
-        uploadedClips = [];
       }
     }
     
@@ -209,16 +250,29 @@ export default function MovieDetail({ movie: initialMovie, onBack, onPersonClick
     console.log(`🔄 Setting clips state with ${uploadedClips.length} clips`);
     setClips(uploadedClips);
     console.log(`✅ Clips state updated: ${uploadedClips.length} clips`);
-      
-      // Load episodes for series
-      if (movie.type === 'tv-series' && isUploadedContent) {
-        // TODO: Load episodes from AWS when episode API is ready
-        uploadedEpisodes = [];
-        setEpisodes(uploadedEpisodes);
+    
+    // Load episodes for series (always check local storage)
+    if (movie.type === 'tv-series') {
+      try {
+        const response = await fetch(`/api/aws/episodes?contentId=${encodeURIComponent(movie.id)}`);
+        if (response.ok) {
+          const localEpisodes = await response.json();
+          uploadedEpisodes = Array.isArray(localEpisodes) ? localEpisodes : [];
+          console.log(`📦 Found ${uploadedEpisodes.length} episodes from local storage for ${movie.title}`);
+        }
+      } catch (error) {
+        console.error('❌ Error loading episodes from local storage:', error);
       }
+      setEpisodes(uploadedEpisodes);
       
-      // Video URLs for clips disabled (AWS/S3 disabled - mock clips don't have video files)
-  }, [movie.id, movie.title, movie.type]);
+      // Set first episode if available
+      if (uploadedEpisodes.length > 0) {
+        setFirstEpisode(uploadedEpisodes[0]);
+      }
+    }
+      
+    // Video URLs for clips disabled (AWS/S3 disabled - mock clips don't have video files)
+  }, [movie.id, movie.title, movie.type, isUploadedContent, convertClipItemToClip]);
 
   useEffect(() => {
     // Skip reloading if we just saved metadata-only changes
@@ -249,6 +303,70 @@ export default function MovieDetail({ movie: initialMovie, onBack, onPersonClick
       window.removeEventListener('contentUpdated', handleContentUpdate);
     };
   }, [loadClipsAndEpisodes]);
+
+  // Load mock images
+  useEffect(() => {
+    // Mock images data - in production, this would come from AWS or a database
+    const mockImages = Array.from({ length: 12 }, (_, i) => ({
+      id: `img-${i + 1}`,
+      title: '',
+      url: '',
+      thumbnail: ''
+    }));
+    
+    setImages(mockImages);
+  }, [movie.id]);
+
+  // Load mock extras
+  useEffect(() => {
+    // Mock extras data - in production, this would come from AWS or a database
+    const mockExtras = [
+      {
+        id: 'extra-1',
+        title: 'Behind the Scenes',
+        description: 'Go behind the scenes with the cast and crew',
+        type: 'Behind the Scenes',
+        duration: '5:23'
+      },
+      {
+        id: 'extra-2',
+        title: 'Making of Featurette',
+        description: 'See how the magic was created',
+        type: 'Featurette',
+        duration: '8:45'
+      },
+      {
+        id: 'extra-3',
+        title: 'Deleted Scenes',
+        description: 'Scenes that didn\'t make the final cut',
+        type: 'Deleted Scenes',
+        duration: '12:15'
+      },
+      {
+        id: 'extra-4',
+        title: 'Director\'s Commentary',
+        description: 'Hear from the director about the creative process',
+        type: 'Commentary',
+        duration: '15:30'
+      },
+      {
+        id: 'extra-5',
+        title: 'Cast Interviews',
+        description: 'Exclusive interviews with the cast',
+        type: 'Interviews',
+        duration: '10:20'
+      },
+      {
+        id: 'extra-6',
+        title: 'Visual Effects Breakdown',
+        description: 'See how the VFX were created',
+        type: 'Featurette',
+        duration: '6:50'
+      }
+    ];
+    
+    setExtras(mockExtras);
+  }, [movie.id]);
 
   // Load video URL from S3
   useEffect(() => {
@@ -347,7 +465,38 @@ export default function MovieDetail({ movie: initialMovie, onBack, onPersonClick
   // Display all clips regardless of aspect ratio (show the primary aspect ratio for each clip)
   const displayClips = filteredClips;
   const initialClipLimit = 3; // Show first 3 clips initially
-  const clipsToShow = showAllClips ? displayClips : displayClips.slice(0, initialClipLimit);
+  // Group clips by title to show size variations
+  const groupedClips = displayClips.reduce((acc, clip) => {
+    const title = clip.title || 'Untitled';
+    if (!acc[title]) {
+      acc[title] = {
+        title,
+        clips: [],
+        sizeCount: 0,
+        uniqueSizes: new Set<string>()
+      };
+    }
+    acc[title].clips.push(clip);
+    // Count unique aspect ratios
+    if (clip.aspectRatio) {
+      acc[title].uniqueSizes.add(clip.aspectRatio);
+    }
+    if (clip.availableAspectRatios && clip.availableAspectRatios.length > 0) {
+      clip.availableAspectRatios.forEach(ratio => acc[title].uniqueSizes.add(ratio));
+    }
+    acc[title].sizeCount = acc[title].uniqueSizes.size;
+    return acc;
+  }, {} as Record<string, { title: string; clips: Clip[]; sizeCount: number; uniqueSizes: Set<string> }>);
+
+  // Convert grouped clips to array, using the first clip as the representative
+  const groupedClipsArray = Object.values(groupedClips).map(group => ({
+    ...group.clips[0], // Use first clip as base
+    sizeCount: group.sizeCount,
+    allClips: group.clips, // Keep reference to all clips for navigation
+    uniqueSizes: Array.from(group.uniqueSizes)
+  }));
+
+  const clipsToShow = showAllClips ? groupedClipsArray : groupedClipsArray.slice(0, initialClipLimit);
   const hasMoreClips = displayClips.length > initialClipLimit;
   
   // Always show "See All" button if there are any clips (even if less than limit)
@@ -607,22 +756,57 @@ export default function MovieDetail({ movie: initialMovie, onBack, onPersonClick
     <div className="w-full max-w-7xl">
       {/* Back Button and Edit/Delete buttons */}
       <div className="mb-6 flex items-center justify-between">
-        <button
-          onClick={onBack}
-          className="flex items-center gap-2 text-gray-400 hover:text-white transition-colors"
-        >
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            fill="none"
-            viewBox="0 0 24 24"
-            strokeWidth={1.5}
-            stroke="currentColor"
-            className="w-5 h-5"
+        <div className="flex items-center gap-4">
+          <button
+            onClick={onBack}
+            className="flex items-center gap-2 text-gray-400 hover:text-white transition-colors"
           >
-            <path strokeLinecap="round" strokeLinejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18" />
-          </svg>
-          <span className="text-sm">Back to search</span>
-        </button>
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              fill="none"
+              viewBox="0 0 24 24"
+              strokeWidth={1.5}
+              stroke="currentColor"
+              className="w-5 h-5"
+            >
+              <path strokeLinecap="round" strokeLinejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18" />
+            </svg>
+            <span className="text-sm">{cameFromAllTitles ? 'Back to titles' : 'Back to search'}</span>
+          </button>
+          
+          {/* Favorite Button */}
+          <button
+            onClick={handleToggleFavorite}
+            className={`p-2 rounded-lg transition-colors ${
+              isFavorited
+                ? 'text-red-400 hover:text-red-300 bg-red-500/10 hover:bg-red-500/20'
+                : 'text-gray-400 hover:text-white hover:bg-[#2a2a2a]'
+            }`}
+            title={isFavorited ? 'Remove from favorites' : 'Add to favorites'}
+          >
+            {isFavorited ? (
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                viewBox="0 0 24 24"
+                fill="currentColor"
+                className="w-5 h-5"
+              >
+                <path d="M11.645 20.91l-.007-.003-.022-.012a15.247 15.247 0 01-.383-.218 25.18 25.18 0 01-4.244-3.17C4.688 15.36 2.25 12.174 2.25 8.25 2.25 5.322 4.714 3 7.688 3A5.5 5.5 0 0112 5.052 5.5 5.5 0 0116.313 3c2.973 0 5.437 2.322 5.437 5.25 0 3.925-2.438 7.111-4.739 9.256a25.175 25.175 0 01-4.244 3.17 15.247 15.247 0 01-.383.219l-.022.012-.007.004-.003.001a.752.752 0 01-.704 0l-.003-.001z" />
+              </svg>
+            ) : (
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                fill="none"
+                viewBox="0 0 24 24"
+                strokeWidth={2}
+                stroke="currentColor"
+                className="w-5 h-5"
+              >
+                <path strokeLinecap="round" strokeLinejoin="round" d="M21 8.25c0-2.485-2.099-4.5-4.688-4.5-1.935 0-3.597 1.126-4.312 2.733-.715-1.607-2.377-2.733-4.313-2.733C5.1 3.75 3 5.765 3 8.25c0 7.22 9 12 9 12s9-4.78 9-12z" />
+              </svg>
+            )}
+          </button>
+        </div>
         
         {isUploadedContent && (
           <button
@@ -649,7 +833,7 @@ export default function MovieDetail({ movie: initialMovie, onBack, onPersonClick
         {/* Left Column - Movie Details */}
         <div className="lg:col-span-1 space-y-6">
           {/* Poster */}
-          <div className="w-32 aspect-[2/3] bg-gradient-to-br from-[#2a2a2a] to-[#1a1a1a] rounded-lg overflow-hidden flex items-center justify-center">
+          <div className="relative w-32 aspect-[2/3] bg-gradient-to-br from-[#2a2a2a] to-[#1a1a1a] rounded-lg overflow-hidden flex items-center justify-center">
             {movie.thumbnail && movie.thumbnail !== '/api/placeholder/300/450' ? (
               <img
                 src={posterUrl || movie.thumbnail}
@@ -662,6 +846,19 @@ export default function MovieDetail({ movie: initialMovie, onBack, onPersonClick
               />
             ) : (
               <div className="text-gray-600 text-xs">Poster</div>
+            )}
+            {/* Favorite icon */}
+            {isFavorited && (
+              <div className="absolute top-1 right-1 bg-black/80 p-1.5 rounded-full">
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  viewBox="0 0 24 24"
+                  fill="currentColor"
+                  className="w-4 h-4 text-red-500"
+                >
+                  <path d="M11.645 20.91l-.007-.003-.022-.012a15.247 15.247 0 01-.383-.218 25.18 25.18 0 01-4.244-3.17C4.688 15.36 2.25 12.174 2.25 8.25 2.25 5.322 4.714 3 7.688 3A5.5 5.5 0 0112 5.052 5.5 5.5 0 0116.313 3c2.973 0 5.437 2.322 5.437 5.25 0 3.925-2.438 7.111-4.739 9.256a25.175 25.175 0 01-4.244 3.17 15.247 15.247 0 01-.383.219l-.022.012-.007.004-.003.001a.752.752 0 01-.704 0l-.003-.001z" />
+                </svg>
+              </div>
             )}
           </div>
 
@@ -748,7 +945,7 @@ export default function MovieDetail({ movie: initialMovie, onBack, onPersonClick
                 {onPersonClick ? (
                   <button
                     onClick={() => onPersonClick(movie.director)}
-                    className="text-sm text-blue-400 hover:text-blue-300 transition-colors"
+                    className="text-sm text-white hover:text-gray-300 transition-colors"
                   >
                     {movie.director}
                   </button>
@@ -767,7 +964,7 @@ export default function MovieDetail({ movie: initialMovie, onBack, onPersonClick
                     {onPersonClick ? (
                       <button
                         onClick={() => onPersonClick(actor)}
-                        className="text-blue-400 hover:text-blue-300 transition-colors"
+                        className="text-white hover:text-gray-300 transition-colors"
                       >
                         {actor}
                       </button>
@@ -1080,7 +1277,19 @@ export default function MovieDetail({ movie: initialMovie, onBack, onPersonClick
                       </div>
                       {/* Available Aspect Ratios */}
                       <div className="absolute top-1 left-1 flex items-center gap-1">
-                        {clip.availableAspectRatios && clip.availableAspectRatios.length > 0 ? (
+                        {(clip as any).uniqueSizes && (clip as any).uniqueSizes.length > 0 ? (
+                          <div className="flex items-center gap-1 flex-wrap">
+                            {(clip as any).uniqueSizes.map((ratio: string) => (
+                              <div
+                                key={ratio}
+                                className="bg-black/70 px-1.5 py-0.5 rounded text-[10px] font-medium text-gray-300"
+                                title={`Available in ${ratio}`}
+                              >
+                                {ratio}
+                              </div>
+                            ))}
+                          </div>
+                        ) : clip.availableAspectRatios && clip.availableAspectRatios.length > 0 ? (
                           <div className="flex items-center gap-1 flex-wrap">
                             {clip.availableAspectRatios.map((ratio) => (
                               <div
@@ -1101,9 +1310,16 @@ export default function MovieDetail({ movie: initialMovie, onBack, onPersonClick
                     </div>
                     {/* Clip Info */}
                     <div className="p-2.5">
-                      <h3 className="text-xs font-medium text-white mb-1 line-clamp-2">
-                        {clip.title}
-                      </h3>
+                      <div className="flex items-start justify-between gap-2 mb-1">
+                        <h3 className="text-xs font-medium text-white line-clamp-2 flex-1">
+                          {clip.title}
+                        </h3>
+                        {(clip as any).sizeCount > 1 && (
+                          <span className="text-[10px] text-blue-400 font-medium whitespace-nowrap">
+                            {(clip as any).sizeCount} sizes
+                          </span>
+                        )}
+                      </div>
                       <div className="text-[10px] text-gray-400 space-y-0.5">
                         {isTVSeries && clip.season && clip.episode && (
                           <div className="text-blue-400 font-medium">
@@ -1131,6 +1347,97 @@ export default function MovieDetail({ movie: initialMovie, onBack, onPersonClick
               <div className="text-center py-8 bg-[#171717] border border-[#2a2a2a] rounded-lg">
                 <p className="text-gray-400 text-sm">No clips yet</p>
                 <p className="text-gray-500 text-xs mt-1">Create clips from this movie</p>
+              </div>
+            )}
+          </div>
+
+          {/* Images Section */}
+          <div className="mt-8">
+            <div className="mb-4 flex items-center justify-between flex-wrap gap-3">
+              <div className="flex items-center gap-3">
+                <h2 className="text-lg font-semibold text-white">
+                  Images ({images.length})
+                </h2>
+              </div>
+            </div>
+            {images.length > 0 ? (
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                {images.map((image) => (
+                  <div
+                    key={image.id}
+                    className="bg-[#171717] border border-[#2a2a2a] rounded-lg overflow-hidden hover:border-[#404040] transition-all group cursor-pointer"
+                  >
+                    {/* Image Thumbnail */}
+                    <div className="relative aspect-video bg-gradient-to-br from-[#2a2a2a] to-[#1a1a1a] overflow-hidden flex items-center justify-center">
+                      <div className="text-gray-600 text-sm">jpg</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="text-center py-8 bg-[#171717] border border-[#2a2a2a] rounded-lg">
+                <p className="text-gray-400 text-sm">No images yet</p>
+                <p className="text-gray-500 text-xs mt-1">Upload images for this content</p>
+              </div>
+            )}
+          </div>
+
+          {/* Extras Section */}
+          <div className="mt-8">
+            <div className="mb-4 flex items-center justify-between flex-wrap gap-3">
+              <div className="flex items-center gap-3">
+                <h2 className="text-lg font-semibold text-white">
+                  Extras ({extras.length})
+                </h2>
+              </div>
+            </div>
+            {extras.length > 0 ? (
+              <>
+                <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+                  {extras.map((extra) => {
+                    return (
+                  <a
+                    key={extra.id}
+                    href={`/clip/${extra.id}`}
+                    className="bg-[#171717] border border-[#2a2a2a] rounded-lg overflow-hidden hover:border-[#404040] transition-all text-left group block"
+                  >
+                    {/* Extra Thumbnail */}
+                    <div className="relative aspect-video bg-gradient-to-br from-[#2a2a2a] to-[#1a1a1a] overflow-hidden">
+                      <div className="w-full h-full flex items-center justify-center">
+                        <div className="text-gray-600 text-xs">Clip</div>
+                      </div>
+                      <div className="absolute bottom-1 right-1 bg-black/70 px-1.5 py-0.5 rounded text-[10px] text-white">
+                        {extra.duration || ''}
+                      </div>
+                      {/* Available Aspect Ratios */}
+                      <div className="absolute top-1 left-1 flex items-center gap-1">
+                        <div className="bg-black/70 px-1.5 py-0.5 rounded text-[10px] text-white">
+                          16:9
+                        </div>
+                      </div>
+                    </div>
+                    {/* Extra Info */}
+                    <div className="p-2.5">
+                      <h3 className="text-xs font-medium text-white mb-1 line-clamp-2">
+                        {extra.title}
+                      </h3>
+                      <div className="text-[10px] text-gray-400 space-y-0.5">
+                        {extra.description ? (
+                          <div className="line-clamp-2">
+                            {extra.description}
+                          </div>
+                        ) : null}
+                      </div>
+                    </div>
+                  </a>
+                  );
+                  })}
+                </div>
+              </>
+            ) : (
+              <div className="text-center py-8 bg-[#171717] border border-[#2a2a2a] rounded-lg">
+                <p className="text-gray-400 text-sm">No extras yet</p>
+                <p className="text-gray-500 text-xs mt-1">Create extras from this movie</p>
               </div>
             )}
           </div>

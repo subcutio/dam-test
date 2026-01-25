@@ -4,6 +4,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { Movie, getMovieById } from '@/data/mockMovies';
 import Sidebar from '@/components/Sidebar';
+import SecondarySidebar from '@/components/SecondarySidebar';
 import MovieDetail from '@/components/MovieDetail';
 
 export default function MovieDetailPage() {
@@ -60,6 +61,7 @@ export default function MovieDetailPage() {
     return (
       <div className="flex h-screen bg-[#0f0f0f]">
         <Sidebar />
+        <SecondarySidebar />
         <main className="flex-1 flex items-center justify-center">
           <div className="flex flex-col items-center gap-4">
             <div className="w-8 h-8 border-2 border-gray-600 border-t-white rounded-full animate-spin"></div>
@@ -74,6 +76,7 @@ export default function MovieDetailPage() {
     return (
       <div className="flex h-screen bg-[#0f0f0f]">
         <Sidebar />
+        <SecondarySidebar />
         <main className="flex-1 flex items-center justify-center">
           <div className="text-center">
             <p className="text-gray-400 text-lg">Movie not found</p>
@@ -89,14 +92,26 @@ export default function MovieDetailPage() {
     );
   }
 
+  const handleBack = () => {
+    // Check if we came from all-titles page
+    const previousPage = sessionStorage.getItem('previousPage');
+    if (previousPage === '/all-titles') {
+      sessionStorage.removeItem('previousPage'); // Clear it after using
+      router.push('/all-titles');
+    } else {
+      router.push('/');
+    }
+  };
+
   return (
     <div className="flex h-screen bg-[#0f0f0f]">
       <Sidebar />
+      <SecondarySidebar />
       <main className="flex-1 flex flex-col px-4 overflow-y-auto">
         <div className="w-full pt-8 pb-8">
           <MovieDetail 
             movie={movie} 
-            onBack={() => router.push('/')}
+            onBack={handleBack}
             onPersonClick={(personName) => router.push(`/?person=${encodeURIComponent(personName)}`)}
           />
         </div>

@@ -4,39 +4,31 @@
  */
 
 /**
- * Get a video URL from S3
- * @param s3Key - The S3 key (path) of the video file
+ * Get a video URL from local storage (or S3 if still using AWS)
+ * @param s3Key - The key (path) of the video file (e.g., "videos/{contentId}/{fileName}")
  * @param useProxy - If true, use the proxy endpoint to bypass CORS. Default: true
  * @param preferPresigned - If true and useProxy is false, try presigned URL first. For clips, we might want faster loading
- * @returns URL to the video (either presigned S3 URL or proxy URL)
+ * @returns URL to the video (local storage URL or proxy URL)
  */
 export async function getVideoUrlFromS3(s3Key: string, useProxy: boolean = true, preferPresigned: boolean = false): Promise<string | null> {
   try {
-    // For clips, try presigned URL first (faster, but requires CORS)
-    // If that fails, fall back to proxy
-    if (preferPresigned && !useProxy) {
-      try {
-        const response = await fetch(`/api/aws/get-video-url?key=${encodeURIComponent(s3Key)}`);
-        if (response.ok) {
-          const data = await response.json();
-          if (data.url) {
-            console.log('Using presigned URL for video (faster):', s3Key);
-            return data.url;
-          }
-        }
-      } catch (error) {
-        console.warn('Presigned URL failed, falling back to proxy:', error);
-      }
+    // Videos are now stored locally in public/uploads/videos/
+    // The s3Key format is: videos/{contentId}/{fileName}
+    // Convert to local URL: /uploads/videos/{contentId}/{fileName}
+    if (s3Key && s3Key.startsWith('videos/')) {
+      const localUrl = `/uploads/${s3Key}`;
+      console.log('Using local video URL:', localUrl);
+      return localUrl;
     }
     
-    // Use proxy endpoint to bypass CORS issues (slower but more reliable)
+    // Fallback to proxy endpoint for backwards compatibility
     if (useProxy) {
       const proxyUrl = `/api/aws/proxy-video?key=${encodeURIComponent(s3Key)}`;
       console.log('Using proxy URL for video:', proxyUrl);
       return proxyUrl;
     }
     
-    // Fallback to presigned URL (may have CORS issues)
+    // Fallback to get-video-url endpoint
     const response = await fetch(`/api/aws/get-video-url?key=${encodeURIComponent(s3Key)}`);
     if (!response.ok) {
       console.error('Failed to get video URL:', await response.text());
@@ -45,7 +37,7 @@ export async function getVideoUrlFromS3(s3Key: string, useProxy: boolean = true,
     const data = await response.json();
     return data.url || null;
   } catch (error) {
-    console.error('Error getting video URL from S3:', error);
+    console.error('Error getting video URL:', error);
     return null;
   }
 }

@@ -3,8 +3,8 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { saveEpisode, getEpisodesForContent } from '@/lib/aws/dynamodb';
-import { EpisodeItem } from '@/lib/aws/dynamodb';
+import { saveEpisode, getEpisodesForContent } from '@/lib/local-storage';
+import { EpisodeItem } from '@/lib/local-storage';
 
 /**
  * GET /api/aws/episodes?contentId=xxx

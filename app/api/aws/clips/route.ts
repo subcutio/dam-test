@@ -3,8 +3,8 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { saveClip, getClipsForContent } from '@/lib/aws/dynamodb';
-import { ClipItem } from '@/lib/aws/dynamodb';
+import { saveClip, getClipsForContent } from '@/lib/local-storage';
+import { ClipItem } from '@/lib/local-storage';
 
 /**
  * GET /api/aws/clips?contentId=xxx

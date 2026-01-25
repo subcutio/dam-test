@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import ThemeProviderWrapper from "@/components/ThemeProviderWrapper";
+import SecondarySidebarProviderWrapper from "@/components/SecondarySidebarProviderWrapper";
 
 export const metadata: Metadata = {
   title: "Movie DAM",
@@ -16,7 +17,9 @@ export default function RootLayout({
     <html lang="en" className="dark" suppressHydrationWarning>
       <body className="bg-[#0f0f0f] text-white antialiased">
         <ThemeProviderWrapper>
-          {children}
+          <SecondarySidebarProviderWrapper>
+            {children}
+          </SecondarySidebarProviderWrapper>
         </ThemeProviderWrapper>
       </body>
     </html>

@@ -644,7 +644,7 @@ export default function UploadForm({ uploadedFile, editingMovie, onSave }: Uploa
         if (posterResponse.ok) {
           const posterData = await posterResponse.json();
           contentItem.thumbnail = posterData.key;
-          console.log('✅ Poster uploaded to S3:', posterData.key);
+          console.log('✅ Poster saved locally:', posterData.key);
         } else {
           console.error('Failed to upload poster:', await posterResponse.text());
           // Use poster preview as fallback
@@ -696,7 +696,7 @@ export default function UploadForm({ uploadedFile, editingMovie, onSave }: Uploa
                 console.warn('⚠️ Retry also failed, but poster was uploaded:', retryError);
                 // If poster was uploaded, that's the main goal - don't fail completely
                 if (!posterFile || !contentItem.thumbnail) {
-                  throw new Error(`Failed to save content to AWS: ${errorText}`);
+                  throw new Error(`Failed to save content: ${errorText}`);
                 }
               }
             } catch (retryError) {
@@ -705,7 +705,7 @@ export default function UploadForm({ uploadedFile, editingMovie, onSave }: Uploa
                 console.warn('⚠️ Could not save mock movie to AWS, but poster was uploaded');
                 // Don't throw - poster upload succeeded
               } else {
-                throw new Error(`Failed to save content to AWS: ${errorText}`);
+                throw new Error(`Failed to save content: ${errorText}`);
               }
             }
           } else {
@@ -773,7 +773,7 @@ export default function UploadForm({ uploadedFile, editingMovie, onSave }: Uploa
               }
               
               const episodeVideoData = await episodeVideoResponse.json();
-              console.log(`✅ Episode ${episode.episodeNumber} video uploaded to S3:`, episodeVideoData.key);
+              console.log(`✅ Episode ${episode.episodeNumber} video saved locally:`, episodeVideoData.key);
               
               // Save episode metadata to DynamoDB
               const episodeItem = {
@@ -871,11 +871,11 @@ export default function UploadForm({ uploadedFile, editingMovie, onSave }: Uploa
               
               if (!videoResponse.ok) {
                 const errorText = await videoResponse.text();
-                throw new Error(`Failed to upload video to S3: ${errorText}`);
+                throw new Error(`Failed to upload video: ${errorText}`);
               }
               
               const videoData = await videoResponse.json();
-              console.log('✅ Video uploaded to S3:', videoData.key);
+              console.log('✅ Video uploaded locally:', videoData.key);
               
               // Update content item with S3 key
               contentItem.videoS3Key = videoData.key;
@@ -990,10 +990,10 @@ export default function UploadForm({ uploadedFile, editingMovie, onSave }: Uploa
         // Don't fail the entire save if transcript storage fails
       }
 
-      // Upload clips to S3 and save to DynamoDB
+      // Upload clips locally and save to DynamoDB
       if (clips.length > 0) {
-        console.log(`💾 Uploading ${clips.length} clip(s) to AWS...`);
-        setUploadProgress(`Uploading ${clips.length} clip(s) to AWS...`);
+        console.log(`💾 Uploading ${clips.length} clip(s) locally...`);
+        setUploadProgress(`Uploading ${clips.length} clip(s) locally...`);
         
         try {
           const clipsToSave: any[] = [];
@@ -1003,7 +1003,7 @@ export default function UploadForm({ uploadedFile, editingMovie, onSave }: Uploa
             const clipFiles = uploadedClipFiles.get(clip.id);
             
             console.log(`Processing clip ${i + 1}/${clips.length}: ${clip.title}`);
-            setUploadProgress(`Uploading clip ${i + 1}/${clips.length} to AWS...`);
+            setUploadProgress(`Uploading clip ${i + 1}/${clips.length} locally...`);
             
             const videoS3Keys: Record<string, string> = {};
             let hasVideoFile = false;
@@ -1027,7 +1027,7 @@ export default function UploadForm({ uploadedFile, editingMovie, onSave }: Uploa
                   const clipVideoData = await clipVideoResponse.json();
                   videoS3Keys[ratio] = clipVideoData.key;
                   hasVideoFile = true;
-                  console.log(`✅ Clip ${clip.title} (${ratio}) uploaded to S3:`, clipVideoData.key);
+                  console.log(`✅ Clip ${clip.title} (${ratio}) saved locally:`, clipVideoData.key);
                 } else {
                   console.error(`Failed to upload clip ${clip.title} (${ratio}):`, await clipVideoResponse.text());
                 }

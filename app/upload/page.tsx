@@ -10,6 +10,7 @@
  */
 import { useState, useRef, useCallback } from 'react';
 import Sidebar from '@/components/Sidebar';
+import SecondarySidebar from '@/components/SecondarySidebar';
 import UploadForm from '@/components/UploadForm';
 
 export default function UploadPage() {
@@ -74,6 +75,7 @@ export default function UploadPage() {
     return (
       <div className="flex h-screen bg-[#0f0f0f]">
         <Sidebar />
+        <SecondarySidebar />
         <main className="flex-1 flex flex-col px-4 overflow-y-auto">
           <div className="w-full max-w-5xl mx-auto pt-8 pb-8">
             {/* Uploaded File Info (only show if file was uploaded) */}
@@ -125,6 +127,7 @@ export default function UploadPage() {
   return (
     <div className="flex h-screen bg-[#0f0f0f]">
       <Sidebar />
+      <SecondarySidebar />
       <main className="flex-1 flex flex-col items-center justify-center px-4">
         <div className="w-full max-w-3xl">
           <div className="text-center mb-8">

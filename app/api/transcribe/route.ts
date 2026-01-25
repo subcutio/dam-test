@@ -190,64 +190,310 @@ function wrapTextToLines(text: string, maxChars: number): string {
 
 /**
  * Generate SRT format from OpenAI Whisper verbose_json response
+ * Uses segments for accurate timestamps and creates TikTok/Instagram-style captions
  */
 function generateSRT(transcriptData: any): string {
-  if (!transcriptData.words || !Array.isArray(transcriptData.words)) {
-    // Fallback: if no word-level timestamps, create simple SRT from text
+  // Use segments - this is the key requirement
+  if (!transcriptData.segments || !Array.isArray(transcriptData.segments) || transcriptData.segments.length === 0) {
+    console.warn('No segments found in transcript, falling back to text');
+    // Fallback: if no segments, try to create from text
     const text = transcriptData.text || '';
+    if (!text) {
+      return '';
+    }
     const wrappedText = wrapTextToLines(text, 32);
-    // Use duration from transcript if available, otherwise estimate based on text length
-    const duration = transcriptData.duration || Math.max(10, Math.ceil(text.length / 10)); // Estimate: ~10 chars per second
+    const duration = transcriptData.duration || Math.max(3, Math.ceil(text.length / 10));
     const endTime = formatSRTTime(duration);
     return `1\n00:00:00,000 --> ${endTime}\n${wrappedText}\n\n`;
   }
 
-  const words = transcriptData.words;
-  console.log(`Generating SRT from ${words.length} words, total duration: ${transcriptData.duration || 'unknown'} seconds`);
+  const segments = transcriptData.segments;
+  console.log(`Generating SRT from ${segments.length} segments, total duration: ${transcriptData.duration || 'unknown'} seconds`);
+  
   const srtEntries: string[] = [];
-  let currentEntry = { index: 1, start: '', end: '', startSeconds: 0, endSeconds: 0, text: '' };
-  let currentText: string[] = [];
-  const maxCharsPerLine = 32; // SRT standard line length (32 characters per line)
-  const maxDuration = 5; // Max 5 seconds per subtitle
+  const maxCharsPerLine = 32; // SRT standard: 32 characters per line
+  const maxLines = 2; // Max 2 lines per subtitle
+  const maxCharsPerSubtitle = maxCharsPerLine * maxLines; // 64 chars max per subtitle
+  const minSubtitleDuration = 0.3; // Minimum 0.3 seconds per subtitle (reduced for faster pace)
+  const maxSubtitleDuration = 3.5; // Max 3.5 seconds per subtitle (TikTok/Instagram style)
+  const silenceThreshold = 0.3; // Trim silence longer than 0.3 seconds
+  
+  // Timing biasing for natural caption appearance
+  const startDelay = 0.125; // 125ms delay - subtitle appears slightly after speech starts
+  const endAdvance = 0.1; // 100ms early - subtitle ends slightly before speech ends
+  const minSubtitleGap = 0.05; // Minimum 50ms gap between subtitles to prevent overlap
 
-  for (let i = 0; i < words.length; i++) {
-    const word = words[i];
-    const startTime = formatSRTTime(word.start);
-    const endTime = formatSRTTime(word.end);
+  let subtitleIndex = 1;
 
-    if (i === 0 || shouldStartNewEntry(currentEntry.startSeconds, word.start, currentText, maxCharsPerLine, maxDuration)) {
-      if (i > 0 && currentText.length > 0) {
-        // Save previous entry with wrapped text
-        currentEntry.text = wrapTextToLines(currentText.join(' '), maxCharsPerLine);
-        srtEntries.push(
-          `${currentEntry.index}\n${currentEntry.start} --> ${currentEntry.end}\n${currentEntry.text}\n\n`
-        );
-        currentEntry.index++;
+  for (let i = 0; i < segments.length; i++) {
+    const segment = segments[i];
+    const segmentStart = segment.start || 0;
+    const segmentEnd = segment.end || 0;
+    const segmentText = (segment.text || '').trim();
+    
+    if (!segmentText || segmentStart >= segmentEnd) {
+      continue;
+    }
+
+    // Trim silence: adjust start/end times to remove leading/trailing silence
+    // Whisper segments already account for this, but we can fine-tune
+    let adjustedStart = segmentStart;
+    let adjustedEnd = segmentEnd;
+
+    // Split long segments into multiple subtitles
+    const words = segmentText.split(/\s+/).filter((w: string) => w.length > 0);
+    
+    if (words.length === 0) continue;
+
+    // If segment has word-level timestamps, use them for more accurate splitting
+    const hasWordTimestamps = segment.words && Array.isArray(segment.words) && segment.words.length > 0;
+    
+    if (hasWordTimestamps && words.length === segment.words.length) {
+      // Use word timestamps for precise subtitle creation
+      let currentSubtitleWords: any[] = [];
+      let currentSubtitleStart = segment.words[0].start;
+      let currentSubtitleEnd = segment.words[0].end;
+      let currentText = '';
+
+      for (let j = 0; j < segment.words.length; j++) {
+        const word = segment.words[j];
+        const wordText = word.word.trim();
+        if (!wordText) continue;
+
+        const testText = currentText ? `${currentText} ${wordText}` : wordText;
+        const wrappedTest = wrapTextToLines(testText, maxCharsPerLine);
+        const wrappedLines = wrappedTest.split('\n');
+        const duration = word.end - currentSubtitleStart;
+
+        // Check if we should start a new subtitle
+        const exceedsChars = testText.length > maxCharsPerSubtitle;
+        const exceedsLines = wrappedLines.length > maxLines;
+        const exceedsDuration = duration > maxSubtitleDuration;
+        const hasGap = j > 0 && (word.start - segment.words[j - 1].end) > silenceThreshold;
+
+        if ((exceedsChars || exceedsLines || exceedsDuration || hasGap) && currentSubtitleWords.length > 0) {
+          // Save current subtitle with timing biasing
+          const subtitleText = wrapTextToLines(
+            currentSubtitleWords.map(w => w.word.trim()).join(' '),
+            maxCharsPerLine
+          );
+          
+          // Apply timing biasing: delay start, advance end
+          let biasedStart = currentSubtitleStart + startDelay;
+          let biasedEnd = currentSubtitleEnd - endAdvance;
+          
+          // Safety checks
+          if (biasedEnd <= biasedStart) {
+            // If biasing would create zero/negative duration, use minimum
+            biasedEnd = biasedStart + minSubtitleDuration;
+          }
+          
+          // Ensure minimum duration
+          if (biasedEnd - biasedStart < minSubtitleDuration) {
+            biasedEnd = biasedStart + minSubtitleDuration;
+          }
+          
+          // Ensure subtitle doesn't start before segment start
+          biasedStart = Math.max(biasedStart, segmentStart);
+          // Ensure subtitle doesn't end after segment end
+          biasedEnd = Math.min(biasedEnd, segmentEnd);
+
+          srtEntries.push(
+            `${subtitleIndex}\n${formatSRTTime(biasedStart)} --> ${formatSRTTime(biasedEnd)}\n${subtitleText}\n\n`
+          );
+          subtitleIndex++;
+
+          // Start new subtitle - add delay to start time
+          currentSubtitleWords = [word];
+          currentSubtitleStart = word.start;
+          currentSubtitleEnd = word.end;
+          currentText = wordText;
+        } else {
+          // Add word to current subtitle
+          currentSubtitleWords.push(word);
+          currentSubtitleEnd = word.end;
+          currentText = testText;
+        }
       }
-      // Start new entry
-      currentEntry.start = startTime;
-      currentEntry.end = endTime;
-      currentEntry.startSeconds = word.start;
-      currentEntry.endSeconds = word.end;
-      currentText = [word.word];
+
+      // Add final subtitle from this segment with timing biasing
+      if (currentSubtitleWords.length > 0) {
+        const subtitleText = wrapTextToLines(
+          currentSubtitleWords.map(w => w.word.trim()).join(' '),
+          maxCharsPerLine
+        );
+        
+        // Apply timing biasing: delay start, advance end
+        let biasedStart = currentSubtitleStart + startDelay;
+        let biasedEnd = currentSubtitleEnd - endAdvance;
+        
+        // Safety checks
+        if (biasedEnd <= biasedStart) {
+          biasedEnd = biasedStart + minSubtitleDuration;
+        }
+        
+        if (biasedEnd - biasedStart < minSubtitleDuration) {
+          biasedEnd = biasedStart + minSubtitleDuration;
+        }
+        
+        // Ensure subtitle stays within segment bounds
+        biasedStart = Math.max(biasedStart, segmentStart);
+        biasedEnd = Math.min(biasedEnd, segmentEnd);
+
+        srtEntries.push(
+          `${subtitleIndex}\n${formatSRTTime(biasedStart)} --> ${formatSRTTime(biasedEnd)}\n${subtitleText}\n\n`
+        );
+        subtitleIndex++;
+      }
     } else {
-      // Continue current entry
-      currentText.push(word.word);
-      currentEntry.end = endTime; // Update end time
-      currentEntry.endSeconds = word.end; // Update end time in seconds
+      // No word timestamps - split segment text intelligently
+      const segmentDuration = adjustedEnd - adjustedStart;
+      const avgCharsPerSecond = segmentText.length / segmentDuration;
+      const estimatedCharsPerSubtitle = Math.min(maxCharsPerSubtitle, avgCharsPerSecond * maxSubtitleDuration);
+      
+      // Split text into chunks that fit subtitle constraints
+      let currentChunk: string[] = [];
+      let currentChunkStart = adjustedStart;
+      let currentChunkText = '';
+
+      for (let j = 0; j < words.length; j++) {
+        const word = words[j];
+        const testText = currentChunkText ? `${currentChunkText} ${word}` : word;
+        const wrappedTest = wrapTextToLines(testText, maxCharsPerLine);
+        const wrappedLines = wrappedTest.split('\n');
+        
+        // Estimate timing for this chunk
+        const chunkProgress = j / words.length;
+        const estimatedEnd = adjustedStart + (segmentDuration * chunkProgress);
+
+        const exceedsChars = testText.length > maxCharsPerSubtitle;
+        const exceedsLines = wrappedLines.length > maxLines;
+        const exceedsDuration = (estimatedEnd - currentChunkStart) > maxSubtitleDuration;
+
+        if ((exceedsChars || exceedsLines || exceedsDuration) && currentChunk.length > 0) {
+          // Save current chunk as subtitle with timing biasing
+          const subtitleText = wrapTextToLines(currentChunk.join(' '), maxCharsPerLine);
+          const chunkEnd = adjustedStart + (segmentDuration * (j / words.length));
+          
+          // Apply timing biasing: delay start, advance end
+          let chunkStart = currentChunkStart + startDelay;
+          let finalChunkEnd = chunkEnd - endAdvance;
+          
+          // Safety checks
+          if (finalChunkEnd <= chunkStart) {
+            finalChunkEnd = chunkStart + minSubtitleDuration;
+          }
+          
+          if (finalChunkEnd - chunkStart < minSubtitleDuration) {
+            finalChunkEnd = chunkStart + minSubtitleDuration;
+          }
+          
+          // Ensure subtitle stays within segment bounds
+          chunkStart = Math.max(chunkStart, segmentStart);
+          finalChunkEnd = Math.min(finalChunkEnd, segmentEnd);
+
+          srtEntries.push(
+            `${subtitleIndex}\n${formatSRTTime(chunkStart)} --> ${formatSRTTime(finalChunkEnd)}\n${subtitleText}\n\n`
+          );
+          subtitleIndex++;
+
+          // Start new chunk
+          currentChunk = [word];
+          currentChunkStart = chunkEnd;
+          currentChunkText = word;
+        } else {
+          currentChunk.push(word);
+          currentChunkText = testText;
+        }
+      }
+
+      // Add final chunk with timing biasing
+      if (currentChunk.length > 0) {
+        const subtitleText = wrapTextToLines(currentChunk.join(' '), maxCharsPerLine);
+        const chunkEnd = adjustedEnd;
+        
+        // Apply timing biasing: delay start, advance end
+        let chunkStart = currentChunkStart + startDelay;
+        let finalChunkEnd = chunkEnd - endAdvance;
+        
+        // Safety checks
+        if (finalChunkEnd <= chunkStart) {
+          finalChunkEnd = chunkStart + minSubtitleDuration;
+        }
+        
+        if (finalChunkEnd - chunkStart < minSubtitleDuration) {
+          finalChunkEnd = chunkStart + minSubtitleDuration;
+        }
+        
+        // Ensure subtitle stays within segment bounds
+        chunkStart = Math.max(chunkStart, segmentStart);
+        finalChunkEnd = Math.min(finalChunkEnd, segmentEnd);
+
+        srtEntries.push(
+          `${subtitleIndex}\n${formatSRTTime(chunkStart)} --> ${formatSRTTime(finalChunkEnd)}\n${subtitleText}\n\n`
+        );
+        subtitleIndex++;
+      }
     }
   }
 
-  // Add final entry
-  if (currentText.length > 0) {
-    currentEntry.text = wrapTextToLines(currentText.join(' '), maxCharsPerLine);
-    srtEntries.push(
-      `${currentEntry.index}\n${currentEntry.start} --> ${currentEntry.end}\n${currentEntry.text}\n\n`
-    );
+  console.log(`Generated ${srtEntries.length} SRT entries from ${segments.length} segments`);
+  
+  // Post-process: ensure no overlaps and proper gaps between subtitles
+  const processedEntries: string[] = [];
+  let lastEndTime = 0;
+  
+  for (let i = 0; i < srtEntries.length; i++) {
+    const entry = srtEntries[i];
+    const lines = entry.split('\n');
+    if (lines.length < 3) continue;
+    
+    // Parse the timestamp line
+    const timeLine = lines[1];
+    const timeMatch = timeLine.match(/(\d{2}):(\d{2}):(\d{2})[,.](\d{3})\s*-->\s*(\d{2}):(\d{2}):(\d{2})[,.](\d{3})/);
+    
+    if (!timeMatch) {
+      processedEntries.push(entry);
+      continue;
+    }
+    
+    // Parse times
+    const startHours = parseInt(timeMatch[1]);
+    const startMinutes = parseInt(timeMatch[2]);
+    const startSecs = parseInt(timeMatch[3]);
+    const startMs = parseInt(timeMatch[4]);
+    let entryStart = startHours * 3600 + startMinutes * 60 + startSecs + startMs / 1000;
+    
+    const endHours = parseInt(timeMatch[5]);
+    const endMinutes = parseInt(timeMatch[6]);
+    const endSecs = parseInt(timeMatch[7]);
+    const endMs = parseInt(timeMatch[8]);
+    let entryEnd = endHours * 3600 + endMinutes * 60 + endSecs + endMs / 1000;
+    
+    // Ensure no overlap with previous subtitle
+    if (entryStart < lastEndTime + minSubtitleGap) {
+      entryStart = lastEndTime + minSubtitleGap;
+    }
+    
+    // Ensure minimum duration
+    if (entryEnd <= entryStart) {
+      entryEnd = entryStart + minSubtitleDuration;
+    }
+    
+    if (entryEnd - entryStart < minSubtitleDuration) {
+      entryEnd = entryStart + minSubtitleDuration;
+    }
+    
+    // Rebuild entry with adjusted times
+    const text = lines.slice(2).join('\n');
+    const newEntry = `${i + 1}\n${formatSRTTime(entryStart)} --> ${formatSRTTime(entryEnd)}\n${text}\n\n`;
+    processedEntries.push(newEntry);
+    
+    lastEndTime = entryEnd;
   }
-
-  console.log(`Generated ${srtEntries.length} SRT entries from ${words.length} words`);
-  const result = srtEntries.join('');
+  
+  const result = processedEntries.join('');
+  console.log(`Post-processed ${processedEntries.length} SRT entries with timing biasing`);
   return result;
 }
 
@@ -259,16 +505,4 @@ function formatSRTTime(seconds: number): string {
   return `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')},${milliseconds.toString().padStart(3, '0')}`;
 }
 
-function shouldStartNewEntry(
-  entryStartSeconds: number,
-  currentWordStartSeconds: number,
-  currentText: string[],
-  maxChars: number,
-  maxDuration: number
-): boolean {
-  const textLength = currentText.join(' ').length;
-  // Calculate duration from the start of the current entry to the current word
-  const duration = currentWordStartSeconds - entryStartSeconds;
-  return textLength >= maxChars || duration >= maxDuration;
-}
 

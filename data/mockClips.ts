@@ -254,6 +254,50 @@ export const mockClipsByMovie: Record<string, Clip[]> = {
       actorsInScene: ['Matthew McConaughey', 'Ellen Burstyn'],
       createdAt: '2024-01-18T11:00:00Z'
     }
+  ],
+  '6': [
+    {
+      id: '6-1',
+      title: 'First Date at Diner',
+      startTime: '00:25:30',
+      endTime: '00:32:15',
+      duration: '6m 45s',
+      thumbnail: '/api/placeholder/300/169',
+      aspectRatio: '16:9',
+      availableAspectRatios: ['16:9'],
+      tags: ['Romance', 'First Date', 'Diner', 'Conversation', 'Classic'],
+      description: 'Harry and Sally have their first date at a cozy diner. They sit across from each other in a booth, sharing stories and getting to know each other. The scene captures the awkwardness and excitement of a first date, with intimate conversation over coffee and pie. The warm lighting and casual atmosphere of the diner creates a perfect setting for their budding connection.',
+      actorsInScene: ['Meg Ryan', 'Billy Crystal'],
+      createdAt: '2024-01-19T10:00:00Z'
+    },
+    {
+      id: '6-2',
+      title: 'I\'ll Have What She\'s Having',
+      startTime: '01:05:20',
+      endTime: '01:08:45',
+      duration: '3m 25s',
+      thumbnail: '/api/placeholder/300/169',
+      aspectRatio: '16:9',
+      availableAspectRatios: ['16:9'],
+      tags: ['Iconic', 'Diner', 'Comedy', 'Famous Scene'],
+      description: 'The iconic scene where Sally fakes an orgasm in the diner to prove a point to Harry. This legendary moment takes place at Katz\'s Delicatessen, with Sally\'s passionate performance drawing attention from other diners. The scene ends with the famous line from a nearby customer: "I\'ll have what she\'s having."',
+      actorsInScene: ['Meg Ryan', 'Billy Crystal'],
+      createdAt: '2024-01-19T10:15:00Z'
+    },
+    {
+      id: '6-3',
+      title: 'New Year\'s Eve Confession',
+      startTime: '01:28:00',
+      endTime: '01:32:30',
+      duration: '4m 30s',
+      thumbnail: '/api/placeholder/300/169',
+      aspectRatio: '16:9',
+      availableAspectRatios: ['16:9'],
+      tags: ['Romance', 'Emotional', 'Confession', 'New Year'],
+      description: 'Harry finally confesses his love to Sally on New Year\'s Eve. After years of friendship and denial, he realizes he wants to spend the rest of his life with her. The emotional scene shows the culmination of their relationship, with Harry expressing his true feelings in a heartfelt moment.',
+      actorsInScene: ['Meg Ryan', 'Billy Crystal'],
+      createdAt: '2024-01-19T10:30:00Z'
+    }
   ]
 };
 

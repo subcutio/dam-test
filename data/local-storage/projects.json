@@ -1,0 +1,59 @@
+[
+  {
+    "id": "project-1767213917041",
+    "name": "Prime Movies",
+    "createdBy": "Current User",
+    "createdAt": "2025-12-31T20:45:17.041Z",
+    "updatedAt": "2026-01-25T21:17:23.137Z",
+    "files": [
+      {
+        "id": "file-1769375818035-g4tmaxb5u",
+        "name": "16x9 (6).mp4",
+        "type": "video",
+        "size": 72041342,
+        "uploadedAt": "2026-01-25T21:16:58.035Z",
+        "uploadedBy": "Current User",
+        "url": "/uploads/projects/project-1767213917041/files/16x9 (6).mp4"
+      },
+      {
+        "id": "file-1769375819974-hfp1xxfjf",
+        "name": "9x16 No Sub (10).mp4",
+        "type": "video",
+        "size": 71794231,
+        "uploadedAt": "2026-01-25T21:16:59.974Z",
+        "uploadedBy": "Current User",
+        "url": "/uploads/projects/project-1767213917041/files/9x16 No Sub (10).mp4"
+      },
+      {
+        "id": "file-1769375821803-cgzyi2gbr",
+        "name": "1x1 No Sub (4).mp4",
+        "type": "video",
+        "size": 41382671,
+        "uploadedAt": "2026-01-25T21:17:01.803Z",
+        "uploadedBy": "Current User",
+        "url": "/uploads/projects/project-1767213917041/files/1x1 No Sub (4).mp4"
+      }
+    ],
+    "color": "bg-blue-500",
+    "imageUrl": "/uploads/projects/project-1767213917041/image.jpg"
+  },
+  {
+    "id": "project-1769375936342",
+    "name": "Christian's Projects",
+    "createdBy": "Current User",
+    "createdAt": "2026-01-25T21:18:56.342Z",
+    "updatedAt": "2026-01-25T21:19:05.909Z",
+    "files": [
+      {
+        "id": "file-1769375945908-d7pyvi0rg",
+        "name": "Clip (32).mp4",
+        "type": "video",
+        "size": 17877527,
+        "uploadedAt": "2026-01-25T21:19:05.908Z",
+        "uploadedBy": "Current User",
+        "url": "/uploads/projects/project-1769375936342/files/Clip (32).mp4"
+      }
+    ],
+    "color": "bg-blue-500"
+  }
+]

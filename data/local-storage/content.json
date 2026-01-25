@@ -1,0 +1,26 @@
+[
+  {
+    "id": "uploaded-1766284179174-2454cvz46",
+    "type": "movie",
+    "title": "Hereditary",
+    "director": "Mike Reck",
+    "year": 2020,
+    "cast": [],
+    "tags": [
+      "Scary"
+    ],
+    "genre": [
+      "Horror"
+    ],
+    "synopsis": "A mother argues with her kid.",
+    "rating": "R",
+    "runtime": "2h 30m",
+    "thumbnail": "/api/placeholder/300/450",
+    "videoFileName": "videoplayback (3).mp4",
+    "videoS3Key": "videos/uploaded-1766284179174-2454cvz46/videoplayback (3).mp4",
+    "hasVideoFile": true,
+    "hasTranscript": false,
+    "createdAt": "2025-12-21T02:29:39.174Z",
+    "updatedAt": "2025-12-21T02:30:21.073Z"
+  }
+]

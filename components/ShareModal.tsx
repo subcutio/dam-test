@@ -6,7 +6,7 @@ interface ShareModalProps {
   isOpen: boolean;
   onClose: () => void;
   title: string;
-  type: 'movie' | 'clip';
+  type: 'movie' | 'clip' | 'project';
 }
 
 export default function ShareModal({ isOpen, onClose, title, type }: ShareModalProps) {
@@ -19,7 +19,14 @@ export default function ShareModal({ isOpen, onClose, title, type }: ShareModalP
 
   if (!isOpen) return null;
 
-  const shareLink = `https://yourdomain.com/${type === 'movie' ? 'movie' : 'clip'}/share/abc123`;
+  const getShareLink = () => {
+    if (type === 'movie') return `https://yourdomain.com/movie/share/abc123`;
+    if (type === 'clip') return `https://yourdomain.com/clip/share/abc123`;
+    if (type === 'project') return `https://yourdomain.com/project/share/abc123`;
+    return `https://yourdomain.com/share/abc123`;
+  };
+  
+  const shareLink = getShareLink();
 
   const handleCopyLink = () => {
     navigator.clipboard.writeText(shareLink);
@@ -68,7 +75,7 @@ export default function ShareModal({ isOpen, onClose, title, type }: ShareModalP
           <div className="flex items-center justify-between">
             <div>
               <h3 className="text-sm font-medium text-white mb-1">Anyone with the link</h3>
-              <p className="text-xs text-gray-400">People who have the link can access this {type}</p>
+              <p className="text-xs text-gray-400">People who have the link can access this {type === 'project' ? 'project' : type}</p>
             </div>
             <label className="relative inline-flex items-center cursor-pointer">
               <input

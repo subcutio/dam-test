@@ -5,9 +5,17 @@ import { getAllContentFromAWS } from '@/lib/aws/client';
 import { mockMoviesWithMetadata, mockMovies, mockFolders } from '@/data/mockMovies';
 import { mockClipsByMovie } from '@/data/mockClips';
 
+export interface SearchFilters {
+  contentTypes: ('movie' | 'series' | 'episode' | 'clip')[];
+  searchIn: ('quote' | 'tag' | 'actor')[];
+  actors?: string[];
+}
+
 interface SearchBarProps {
-  onSearch: (query: string) => void;
+  onSearch: (query: string, filters?: SearchFilters, aiResults?: any[]) => void;
   initialValue?: string;
+  initialFilters?: SearchFilters;
+  showFilters?: boolean; // Only show filters after search
 }
 
 interface Suggestion {
@@ -15,18 +23,29 @@ interface Suggestion {
   type: 'movie' | 'clip' | 'folder';
 }
 
-export default function SearchBar({ onSearch, initialValue = '' }: SearchBarProps) {
+export default function SearchBar({ onSearch, initialValue = '', initialFilters, showFilters = false }: SearchBarProps) {
   const [query, setQuery] = useState(initialValue);
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(-1);
+  const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
+  const [aiMode, setAiMode] = useState(false);
+  const [isAiSearching, setIsAiSearching] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const suggestionsRef = useRef<HTMLDivElement>(null);
+  
+  // Filter state
+  const [filters, setFilters] = useState<SearchFilters>(initialFilters || {
+    contentTypes: ['movie', 'series', 'episode', 'clip'],
+    searchIn: ['quote', 'tag', 'actor'],
+    actors: []
+  });
+  const [actorInputValue, setActorInputValue] = useState('');
 
-  // Get content titles from AWS
+  // Get content titles from local storage
   const [contentTitles, setContentTitles] = useState<string[]>([]);
 
-  // Load content titles from AWS on mount
+  // Load content titles from local storage on mount
   useEffect(() => {
     const loadTitles = async () => {
       try {
@@ -34,7 +53,7 @@ export default function SearchBar({ onSearch, initialValue = '' }: SearchBarProp
         const titles = allContent.map((item: any) => item.title);
         setContentTitles(titles);
       } catch (e) {
-        console.error('Error loading content titles from AWS for suggestions:', e);
+        console.error('Error loading content titles from local storage for suggestions:', e);
         setContentTitles([]);
       }
     };
@@ -52,8 +71,8 @@ export default function SearchBar({ onSearch, initialValue = '' }: SearchBarProp
         .slice(0, 3)
         .map(m => ({ text: m.title, type: 'movie' as const }));
       
-      // Get movie/series titles from AWS
-      const awsMovieSuggestions = contentTitles
+      // Get movie/series titles from local storage
+      const localMovieSuggestions = contentTitles
         .filter(title => title.toLowerCase().includes(searchQuery))
         .slice(0, 2)
         .map(title => ({ text: title, type: 'movie' as const }));
@@ -78,7 +97,7 @@ export default function SearchBar({ onSearch, initialValue = '' }: SearchBarProp
       
       // Combine all suggestions, prioritizing movies, then clips, then folders
       allSuggestions.push(...mockMovieSuggestions);
-      allSuggestions.push(...awsMovieSuggestions);
+      allSuggestions.push(...localMovieSuggestions);
       allSuggestions.push(...mockClipSuggestions);
       allSuggestions.push(...folderSuggestions);
       
@@ -96,18 +115,47 @@ export default function SearchBar({ onSearch, initialValue = '' }: SearchBarProp
     }
   }, [query, contentTitles]);
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (query.trim()) {
       setShowSuggestions(false);
-      onSearch(query.trim());
+      
+      if (aiMode) {
+        // Perform AI search
+        setIsAiSearching(true);
+        try {
+          const response = await fetch('/api/ai-search', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ query: query.trim() }),
+          });
+
+          if (!response.ok) {
+            throw new Error('AI search failed');
+          }
+
+          const data = await response.json();
+          onSearch(query.trim(), filters, data.results || []);
+        } catch (error) {
+          console.error('Error performing AI search:', error);
+          // Fallback to regular search
+          onSearch(query.trim(), filters);
+        } finally {
+          setIsAiSearching(false);
+        }
+      } else {
+        // Regular search
+        onSearch(query.trim(), filters);
+      }
     }
   };
 
   const handleSuggestionClick = (suggestion: Suggestion) => {
     setQuery(suggestion.text);
     setShowSuggestions(false);
-    onSearch(suggestion.text);
+    onSearch(suggestion.text, filters);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -145,6 +193,78 @@ export default function SearchBar({ onSearch, initialValue = '' }: SearchBarProp
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
+  const toggleContentType = (type: 'movie' | 'series' | 'episode' | 'clip') => {
+    setFilters(prev => {
+      const newFilters = {
+        ...prev,
+        contentTypes: prev.contentTypes.includes(type)
+          ? prev.contentTypes.filter(t => t !== type)
+          : [...prev.contentTypes, type]
+      };
+      // Auto-apply filters if we have a query and filters are enabled
+      if (showFilters && query.trim()) {
+        onSearch(query.trim(), newFilters);
+      }
+      return newFilters;
+    });
+  };
+
+  const toggleSearchIn = (type: 'quote' | 'tag' | 'actor') => {
+    setFilters(prev => {
+      const newFilters = {
+        ...prev,
+        searchIn: prev.searchIn.includes(type)
+          ? prev.searchIn.filter(t => t !== type)
+          : [...prev.searchIn, type]
+      };
+      // Auto-apply filters if we have a query and filters are enabled
+      if (showFilters && query.trim()) {
+        onSearch(query.trim(), newFilters);
+      }
+      return newFilters;
+    });
+  };
+
+  const handleActorInput = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const value = e.target.value;
+    setActorInputValue(value);
+    if (value.includes(',')) {
+      const actors = value.split(',').map(a => a.trim()).filter(a => a.length > 0);
+      setFilters(prev => ({
+        ...prev,
+        actors: actors
+      }));
+    } else if (value.trim()) {
+      setFilters(prev => ({
+        ...prev,
+        actors: [value.trim()]
+      }));
+    } else {
+      setFilters(prev => ({
+        ...prev,
+        actors: []
+      }));
+    }
+  };
+
+  const clearFilters = (e?: React.MouseEvent) => {
+    if (e) {
+      e.stopPropagation();
+      e.preventDefault();
+    }
+    const defaultFilters: SearchFilters = {
+      contentTypes: ['movie', 'series', 'episode', 'clip'],
+      searchIn: ['quote', 'tag', 'actor'],
+      actors: []
+    };
+    setFilters(defaultFilters);
+    setActorInputValue('');
+    // Re-run search with cleared filters if we have a query
+    if (showFilters && query.trim()) {
+      onSearch(query.trim(), defaultFilters);
+    }
+  };
+
   return (
     <div className="w-full relative">
       <form onSubmit={handleSubmit} className="w-full">
@@ -156,8 +276,8 @@ export default function SearchBar({ onSearch, initialValue = '' }: SearchBarProp
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={handleKeyDown}
             onFocus={() => query.trim().length > 0 && suggestions.length > 0 && setShowSuggestions(true)}
-                  placeholder="Search for movies, TV series, clips, folders..."
-            className="w-full px-4 py-3.5 pl-12 pr-12 bg-[#171717] border border-[#2a2a2a] rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-[#404040] focus:ring-1 focus:ring-[#404040] transition-colors"
+            placeholder={aiMode ? "Ask anything... e.g., 'Show me a scene where al pacino and robert de niro star together'" : "Search for movies, TV series, clips, folders..."}
+            className="w-full px-4 py-3.5 pl-12 pr-28 bg-[#171717] border border-[#2a2a2a] rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-[#404040] focus:ring-1 focus:ring-[#404040] transition-colors"
           />
           <div className="absolute left-4 top-1/2 -translate-y-1/2">
             <svg
@@ -175,16 +295,172 @@ export default function SearchBar({ onSearch, initialValue = '' }: SearchBarProp
               />
             </svg>
           </div>
-          {query && (
+          <div className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-2">
             <button
-              type="submit"
-              className="absolute right-3 top-1/2 -translate-y-1/2 px-4 py-1.5 bg-white text-black rounded-md text-sm font-medium hover:bg-gray-100 transition-colors"
+              type="button"
+              onClick={() => setAiMode(!aiMode)}
+              className={`p-1.5 rounded-md transition-colors ${
+                aiMode
+                  ? 'bg-blue-600 text-white hover:bg-blue-700'
+                  : 'text-gray-400 hover:text-white hover:bg-[#2a2a2a]'
+              }`}
+              title={aiMode ? 'Disable AI search' : 'Enable AI search'}
             >
-              Search
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                fill="none"
+                viewBox="0 0 24 24"
+                strokeWidth={2}
+                stroke="currentColor"
+                className="w-5 h-5"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09zM18.259 8.715L18 9.75l-.259-1.035a3.375 3.375 0 00-2.455-2.456L14.25 6l1.036-.259a3.375 3.375 0 002.455-2.456L18 2.25l.259 1.035a3.375 3.375 0 002.456 2.456L21.75 6l-1.035.259a3.375 3.375 0 00-2.456 2.456zM16.894 20.567L16.5 21.75l-.394-1.183a2.25 2.25 0 00-1.423-1.423L13.5 18.75l1.183-.394a2.25 2.25 0 001.423-1.423l.394-1.183.394 1.183a2.25 2.25 0 001.423 1.423l1.183.394-1.183.394a2.25 2.25 0 00-1.423 1.423z"
+                />
+              </svg>
             </button>
-          )}
+            {query && (
+              <button
+                type="submit"
+                disabled={isAiSearching}
+                className="px-4 py-1.5 bg-white text-black rounded-md text-sm font-medium hover:bg-gray-100 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {isAiSearching ? (
+                  <div className="w-4 h-4 border-2 border-black border-t-transparent rounded-full animate-spin"></div>
+                ) : (
+                  'Search'
+                )}
+              </button>
+            )}
+          </div>
         </div>
       </form>
+      
+      {/* Advanced Filters Toggle - Only show after search */}
+      {showFilters && (
+        <>
+          <div className="mt-3 flex items-center justify-between">
+            <button
+              type="button"
+              onClick={() => setShowAdvancedFilters(!showAdvancedFilters)}
+              className="flex items-center gap-2 text-sm text-gray-400 hover:text-white transition-colors"
+            >
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                fill="none"
+                viewBox="0 0 24 24"
+                strokeWidth={1.5}
+                stroke="currentColor"
+                className={`w-4 h-4 transition-transform ${showAdvancedFilters ? 'rotate-180' : ''}`}
+              >
+                <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5" />
+              </svg>
+              <span>Advanced Filters</span>
+            </button>
+            {filters.contentTypes.length < 4 || filters.searchIn.length < 3 || (filters.actors && filters.actors.length > 0) ? (
+              <span className="text-xs text-blue-400">Filters Active</span>
+            ) : null}
+          </div>
+
+          {/* Advanced Filters Panel */}
+          {showAdvancedFilters && (
+        <div className="mt-3 p-4 bg-[#171717] border border-[#2a2a2a] rounded-lg space-y-4">
+          {/* Clear Filters Button */}
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-xs text-gray-500">Filter Options</span>
+            <button
+              type="button"
+              onClick={(e) => clearFilters(e)}
+              className="flex items-center gap-1.5 px-2.5 py-1 text-xs text-gray-400 hover:text-white hover:bg-[#2a2a2a] rounded-md transition-colors"
+              title="Clear all filters"
+            >
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                fill="none"
+                viewBox="0 0 24 24"
+                strokeWidth={2}
+                stroke="currentColor"
+                className="w-3.5 h-3.5"
+              >
+                <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+              </svg>
+              <span>Clear Filters</span>
+            </button>
+          </div>
+          
+          {/* Content Type Filters */}
+          <div>
+            <label className="text-sm font-medium text-gray-300 mb-2 block">Content Type</label>
+            <div className="flex flex-wrap gap-2">
+              {(['movie', 'series', 'episode', 'clip'] as const).map((type) => (
+                <button
+                  key={type}
+                  type="button"
+                  onClick={() => toggleContentType(type)}
+                  className={`px-3 py-1.5 rounded-md text-sm transition-colors ${
+                    filters.contentTypes.includes(type)
+                      ? 'bg-[#404040] text-white font-medium border border-[#555555]'
+                      : 'bg-[#2a2a2a] text-gray-400 hover:bg-[#353535] hover:text-white border border-transparent'
+                  }`}
+                >
+                  {type.charAt(0).toUpperCase() + type.slice(1)}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Search In Filters */}
+          <div>
+            <label className="text-sm font-medium text-gray-300 mb-2 block">Search In</label>
+            <div className="flex flex-wrap gap-2">
+              {(['quote', 'tag', 'actor'] as const).map((type) => (
+                <button
+                  key={type}
+                  type="button"
+                  onClick={() => toggleSearchIn(type)}
+                  className={`px-3 py-1.5 rounded-md text-sm transition-colors ${
+                    filters.searchIn.includes(type)
+                      ? 'bg-[#404040] text-white font-medium border border-[#555555]'
+                      : 'bg-[#2a2a2a] text-gray-400 hover:bg-[#353535] hover:text-white border border-transparent'
+                  }`}
+                >
+                  {type.charAt(0).toUpperCase() + type.slice(1)}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Actor Filter */}
+          {filters.searchIn.includes('actor') && (
+            <div>
+              <label className="text-sm font-medium text-gray-300 mb-2 block">Actors (comma-separated)</label>
+              <input
+                type="text"
+                value={actorInputValue}
+                placeholder="e.g., Tom Hanks, Meryl Streep"
+                onChange={handleActorInput}
+                className="w-full px-3 py-2 bg-[#0f0f0f] border border-[#2a2a2a] rounded-md text-white placeholder-gray-500 focus:outline-none focus:border-[#404040] focus:ring-1 focus:ring-[#404040] transition-colors text-sm"
+              />
+              {filters.actors && filters.actors.length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {filters.actors.map((actor, idx) => (
+                    <span
+                      key={idx}
+                      className="px-2 py-1 bg-[#2a2a2a] text-gray-300 text-xs rounded"
+                    >
+                      {actor}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+          )}
+        </>
+      )}
       
       {showSuggestions && suggestions.length > 0 && (
         <div
